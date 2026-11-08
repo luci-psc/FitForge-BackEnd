@@ -31,15 +31,15 @@ public class Exercise {
     }
 
     public void setSets(int sets) {
-        if (sets < 0 || sets > 20) {
-            throw new IllegalArgumentException("sets must be between 0 and 20");
+        if (sets < 1 || sets > 20) {
+            throw new IllegalArgumentException("sets must be between 1 and 20");
         }
         this.sets = sets;
     }
 
     public void setReps(int reps) {
-        if (reps < 0 || reps > 100) {
-            throw new IllegalArgumentException("reps must be between 0 and 100");
+        if (reps < 1 || reps > 100) {
+            throw new IllegalArgumentException("reps must be between 1 and 100");
         }
         this.reps = reps;
     }
