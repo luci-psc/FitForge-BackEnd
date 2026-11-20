@@ -11,18 +11,11 @@ public class Person {
     private String email;
     private String password;
 
-    public Person() {
-        this.id = null;
-    }
-
     public Person(String firstName, String lastName, String email, String password) {
         this(null, firstName, lastName, email, password);
     }
+    //points to the one below
 
-    /**
-     * Rebuilds a person that already exists in storage. The id is assigned once,
-     * at construction, and never changes.
-     */
     public Person(Long id, String firstName, String lastName, String email, String password) {
         this.id = id;
         setFirstName(firstName);

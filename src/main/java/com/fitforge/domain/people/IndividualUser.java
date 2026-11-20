@@ -4,7 +4,7 @@ import lombok.Getter;
 
 @Getter
 public class IndividualUser {
-    private Person person = new Person();
+    private Person person;
     private float height;
     private float weight;
     private int age;
@@ -14,10 +14,6 @@ public class IndividualUser {
         setHeight(height);
         setWeight(weight);
         setAge(age);
-    }
-
-    public IndividualUser(String firstName, String lastName, String email, String password, float height, float weight, int age) {
-        this(new Person(firstName, lastName, email, password), height, weight, age);
     }
 
     public void setPerson(Person person) {
@@ -42,7 +38,7 @@ public class IndividualUser {
     }
 
     public void setAge(int age) {
-        if(age <= 18 || age > 100){
+        if(age < 18 || age > 100){
             throw new IllegalArgumentException("Age must be between 18 and 100");
         }
         this.age = age;

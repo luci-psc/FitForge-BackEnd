@@ -4,11 +4,6 @@ import com.fitforge.domain.people.Person;
 import com.fitforge.persistence.PersonEntity;
 import org.springframework.stereotype.Component;
 
-/**
- * Hand-written rather than generated: {@link Person} takes its id through a
- * constructor, and MapStruct cannot pick between a domain class's constructors
- * without an annotation on the domain class itself.
- */
 @Component
 public class PersonEntityMapper {
 

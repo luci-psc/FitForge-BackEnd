@@ -1,8 +1,9 @@
 package com.fitforge.business;
 
-import com.fitforge.business.command.CreateWorkoutCommand;
-import com.fitforge.business.command.UpdateWorkoutCommand;
+import com.fitforge.business.dto.create.CreateWorkoutRequest;
+import com.fitforge.business.dto.update.UpdateWorkoutRequest;
 import com.fitforge.business.interfaces.WorkoutService;
+import com.fitforge.business.mapper.WorkoutDtoMapper;
 import com.fitforge.domain.workouts.Workout;
 import com.fitforge.exceptions.NotFoundException;
 import com.fitforge.persistence.PersonEntity;
@@ -26,16 +27,17 @@ public class WorkoutServiceImpl implements WorkoutService {
     private final PersonRepository personRepository;
     private final WorkoutEntityMapper workoutEntityMapper;
     private final PersonEntityMapper personEntityMapper;
+    private final WorkoutDtoMapper workoutDtoMapper;
 
     @Override
-    public Workout create(CreateWorkoutCommand command) {
-        PersonEntity author = personRepository.findById(command.authorId())
-                .orElseThrow(() -> new NotFoundException("Person", command.authorId()));
+    public Workout create(Long authorId, CreateWorkoutRequest request) {
+        PersonEntity author = personRepository.findById(authorId)
+                .orElseThrow(() -> new NotFoundException("Person", authorId));
 
         Workout workout = new Workout(
-                command.name(),
-                command.description(),
-                command.exercises(),
+                request.name(),
+                request.description(),
+                workoutDtoMapper.toDomain(request.exercises()),
                 personEntityMapper.toDomain(author)
         );
 
@@ -61,18 +63,18 @@ public class WorkoutServiceImpl implements WorkoutService {
     }
 
     @Override
-    public Workout update(Long id, UpdateWorkoutCommand command) {
+    public Workout update(Long id, UpdateWorkoutRequest request) {
         WorkoutEntity entity = findEntity(id);
         Workout workout = workoutEntityMapper.toDomain(entity);
 
-        if (command.name() != null) {
-            workout.setName(command.name());
+        if (request.name() != null) {
+            workout.setName(request.name());
         }
-        if (command.description() != null) {
-            workout.setDescription(command.description());
+        if (request.description() != null) {
+            workout.setDescription(request.description());
         }
-        if (command.exercises() != null) {
-            workout.setExercises(command.exercises());
+        if (request.exercises() != null) {
+            workout.setExercises(workoutDtoMapper.toDomain(request.exercises()));
         }
 
         workoutEntityMapper.updateEntity(entity, workout);

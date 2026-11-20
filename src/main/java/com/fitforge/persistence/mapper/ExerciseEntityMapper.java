@@ -22,10 +22,6 @@ public class ExerciseEntityMapper {
         );
     }
 
-    /**
-     * Copies an exercise onto its row. The id is deliberately left alone: it
-     * belongs to the row, not to the exercise being written onto it.
-     */
     public void updateEntity(ExerciseEntity entity, Exercise exercise) {
         entity.setName(exercise.getName());
         entity.setDescription(exercise.getDescription());

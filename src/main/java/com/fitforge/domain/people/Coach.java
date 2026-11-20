@@ -8,15 +8,11 @@ import java.util.List;
 
 @Getter
 public class Coach {
-    private Person person = new Person();
+    private Person person;
     private final List<IndividualUser> clients = new ArrayList<>();
 
     public Coach(Person person) {
         setPerson(person);
-    }
-
-    public Coach(String firstName, String lastName, String email, String password) {
-        this(new Person(firstName, lastName, email, password));
     }
 
     public void setPerson(Person person) {

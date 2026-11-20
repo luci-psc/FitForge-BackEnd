@@ -24,10 +24,6 @@ public class Workout {
         this(null, name, description, exercises, author);
     }
 
-    /**
-     * Rebuilds a workout that already exists in storage. The id is assigned
-     * once, at construction, and never changes.
-     */
     public Workout(Long id, String name, String description, List<Exercise> exercises, Person author) {
         this.id = id;
         setName(name);

@@ -17,10 +17,6 @@ public class Exercise {
         this(null, name, sets, reps, weight, description, muscleGroup);
     }
 
-    /**
-     * Rebuilds an exercise that already exists in storage. The id is assigned
-     * once, at construction, and never changes.
-     */
     public Exercise(Long id, String name, int sets, int reps, float weight, String description, MuscleGroup muscleGroup) {
         this.id = id;
         setName(name);

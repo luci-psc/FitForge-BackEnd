@@ -8,4 +8,7 @@ import java.util.List;
 public interface WorkoutRepository extends JpaRepository<WorkoutEntity, Long> {
 
     List<WorkoutEntity> findByAuthorId(Long authorId);
+    //JOOQ - look into
+    //repository is strongly dependant to this, why?
+    //look into changing it as everything will be related it. needs to be based on abstractions, not implementation
 }

@@ -1,13 +1,9 @@
 package com.fitforge.business.mapper;
 
-import com.fitforge.business.command.CreateWorkoutCommand;
-import com.fitforge.business.command.UpdateWorkoutCommand;
 import com.fitforge.business.dto.create.CreateExerciseRequest;
-import com.fitforge.business.dto.create.CreateWorkoutRequest;
 import com.fitforge.business.dto.retrieve.GetExerciseResponse;
 import com.fitforge.business.dto.retrieve.GetWorkoutResponse;
 import com.fitforge.business.dto.retrieve.PersonResponse;
-import com.fitforge.business.dto.update.UpdateWorkoutRequest;
 import com.fitforge.domain.people.Person;
 import com.fitforge.domain.workouts.Exercise;
 import com.fitforge.domain.workouts.Workout;
@@ -15,12 +11,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-/**
- * Translates between the HTTP payloads and the domain, in both directions.
- *
- * <p>{@link PersonResponse} carries no password field, which is what keeps the
- * column out of every workout response.
- */
 @Component
 public class WorkoutDtoMapper {
 
@@ -45,29 +35,6 @@ public class WorkoutDtoMapper {
         return requests.stream()
                 .map(this::toDomain)
                 .toList();
-    }
-
-    public CreateWorkoutCommand toCommand(CreateWorkoutRequest request, Long authorId) {
-        if (request == null) {
-            return null;
-        }
-        return new CreateWorkoutCommand(
-                authorId,
-                request.name(),
-                request.description(),
-                toDomain(request.exercises())
-        );
-    }
-
-    public UpdateWorkoutCommand toCommand(UpdateWorkoutRequest request) {
-        if (request == null) {
-            return null;
-        }
-        return new UpdateWorkoutCommand(
-                request.name(),
-                request.description(),
-                toDomain(request.exercises())
-        );
     }
 
     public GetWorkoutResponse toResponse(Workout workout) {

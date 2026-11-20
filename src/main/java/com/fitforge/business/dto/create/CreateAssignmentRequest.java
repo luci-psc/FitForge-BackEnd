@@ -15,4 +15,9 @@ public record CreateAssignmentRequest (
         @FutureOrPresent(message = "Due date cannot be in the past")
         LocalDate dueDate
 
+        //Mark/Marc   Jonkers
+        //GDPR
+        //if GDPR is fully implemented, it could be considered lvl 3
+        //what are some mandatory implementations
+        //make a plan for what you need for every grade (Analysis, Design ...) in order for it to be Lvl 3
 ) {}

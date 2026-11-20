@@ -1,7 +1,9 @@
 package com.fitforge.business;
 
-import com.fitforge.business.command.CreateWorkoutCommand;
-import com.fitforge.business.command.UpdateWorkoutCommand;
+import com.fitforge.business.dto.create.CreateExerciseRequest;
+import com.fitforge.business.dto.create.CreateWorkoutRequest;
+import com.fitforge.business.dto.update.UpdateWorkoutRequest;
+import com.fitforge.business.mapper.WorkoutDtoMapper;
 import com.fitforge.domain.workouts.Exercise;
 import com.fitforge.domain.workouts.Workout;
 import com.fitforge.enums.MuscleGroup;
@@ -54,7 +56,8 @@ class WorkoutServiceTests {
                 new WorkoutEntityMapper(personEntityMapper, new ExerciseEntityMapper());
 
         workoutServiceImpl = new WorkoutServiceImpl(
-                workoutRepository, personRepository, workoutEntityMapper, personEntityMapper);
+                workoutRepository, personRepository, workoutEntityMapper, personEntityMapper,
+                new WorkoutDtoMapper());
 
         authorRow = personRow();
     }
@@ -92,8 +95,12 @@ class WorkoutServiceTests {
         return workout;
     }
 
-    private Exercise curl() {
-        return new Exercise("Bicep Curl", 3, 10, 20f, "Curl the bar", MuscleGroup.BICEPS);
+    private CreateExerciseRequest curlRequest() {
+        return new CreateExerciseRequest(3, 10, 20f, "Bicep Curl", "Curl the bar", MuscleGroup.BICEPS);
+    }
+
+    private CreateExerciseRequest squatRequest() {
+        return new CreateExerciseRequest(4, 8, 80f, "Squat", "Sit down, stand up", MuscleGroup.LEGS);
     }
 
     // Makes saveAndFlush() behave like a store that returns what it was given.
@@ -113,7 +120,7 @@ class WorkoutServiceTests {
         saveReturnsItsArgument();
 
         Workout result = workoutServiceImpl.create(
-                new CreateWorkoutCommand(1L, "Arm Day", "Mostly arms", List.of(curl())));
+                1L, new CreateWorkoutRequest("Arm Day", "Mostly arms", List.of(curlRequest())));
 
         WorkoutEntity saved = captureSavedRow();
         assertThat(saved.getName()).isEqualTo("Arm Day");
@@ -135,7 +142,7 @@ class WorkoutServiceTests {
         saveReturnsItsArgument();
 
         workoutServiceImpl.create(
-                new CreateWorkoutCommand(1L, "Arm Day", "Mostly arms", List.of(curl())));
+                1L, new CreateWorkoutRequest("Arm Day", "Mostly arms", List.of(curlRequest())));
 
         WorkoutEntity saved = captureSavedRow();
         assertThat(saved.getId()).isNull();
@@ -149,7 +156,7 @@ class WorkoutServiceTests {
         when(personRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> workoutServiceImpl.create(
-                new CreateWorkoutCommand(99L, "Arm Day", "Mostly arms", List.of(curl()))))
+                99L, new CreateWorkoutRequest("Arm Day", "Mostly arms", List.of(curlRequest()))))
                 .isInstanceOf(NotFoundException.class)
                 .hasMessageContaining("Person with id 99");
 
@@ -161,7 +168,7 @@ class WorkoutServiceTests {
         when(personRepository.findById(1L)).thenReturn(Optional.of(authorRow));
 
         assertThatThrownBy(() -> workoutServiceImpl.create(
-                new CreateWorkoutCommand(1L, "", "Mostly arms", List.of(curl()))))
+                1L, new CreateWorkoutRequest("", "Mostly arms", List.of(curlRequest()))))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Workout name cannot be empty");
 
@@ -205,7 +212,7 @@ class WorkoutServiceTests {
         when(workoutRepository.findById(5L)).thenReturn(Optional.of(storedRow()));
         saveReturnsItsArgument();
 
-        Workout result = workoutServiceImpl.update(5L, new UpdateWorkoutCommand("Arm Day v2", null, null));
+        Workout result = workoutServiceImpl.update(5L, new UpdateWorkoutRequest("Arm Day v2", null, null));
 
         assertThat(result.getId()).isEqualTo(5L);
         assertThat(result.getName()).isEqualTo("Arm Day v2");
@@ -218,7 +225,7 @@ class WorkoutServiceTests {
         when(workoutRepository.findById(5L)).thenReturn(Optional.of(storedRow()));
         saveReturnsItsArgument();
 
-        workoutServiceImpl.update(5L, new UpdateWorkoutCommand("Arm Day v2", null, null));
+        workoutServiceImpl.update(5L, new UpdateWorkoutRequest("Arm Day v2", null, null));
 
         assertThat(captureSavedRow().getExercises())
                 .as("an untouched exercise keeps its row, so orphanRemoval deletes nothing")
@@ -231,8 +238,7 @@ class WorkoutServiceTests {
         when(workoutRepository.findById(5L)).thenReturn(Optional.of(storedRow()));
         saveReturnsItsArgument();
 
-        Exercise squat = new Exercise("Squat", 4, 8, 80f, "Sit down, stand up", MuscleGroup.LEGS);
-        Workout result = workoutServiceImpl.update(5L, new UpdateWorkoutCommand(null, null, List.of(squat)));
+        Workout result = workoutServiceImpl.update(5L, new UpdateWorkoutRequest(null, null, List.of(squatRequest())));
 
         assertThat(result.getName()).isEqualTo("Arm Day");
         assertThat(result.getExercises())
@@ -248,7 +254,7 @@ class WorkoutServiceTests {
     void updateRejectsAnInvalidValueBeforeSaving() {
         when(workoutRepository.findById(5L)).thenReturn(Optional.of(storedRow()));
 
-        assertThatThrownBy(() -> workoutServiceImpl.update(5L, new UpdateWorkoutCommand("", null, null)))
+        assertThatThrownBy(() -> workoutServiceImpl.update(5L, new UpdateWorkoutRequest("", null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
 
         verify(workoutRepository, never()).saveAndFlush(any());
@@ -258,7 +264,7 @@ class WorkoutServiceTests {
     void updateFailsWhenTheWorkoutIsMissing() {
         when(workoutRepository.findById(5L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> workoutServiceImpl.update(5L, new UpdateWorkoutCommand("Arm Day v2", null, null)))
+        assertThatThrownBy(() -> workoutServiceImpl.update(5L, new UpdateWorkoutRequest("Arm Day v2", null, null)))
                 .isInstanceOf(NotFoundException.class);
 
         verify(workoutRepository, never()).saveAndFlush(any());

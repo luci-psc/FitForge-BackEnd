@@ -38,7 +38,7 @@ public class WorkoutController {
             @Valid @RequestBody CreateWorkoutRequest request,
             @RequestParam Long authorId
     ) {
-        Workout created = workoutService.create(workoutDtoMapper.toCommand(request, authorId));
+        Workout created = workoutService.create(authorId, request);
 
         return ResponseEntity
                 .created(URI.create("/workouts/" + created.getId()))
@@ -62,7 +62,7 @@ public class WorkoutController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateWorkoutRequest request
     ) {
-        Workout updated = workoutService.update(id, workoutDtoMapper.toCommand(request));
+        Workout updated = workoutService.update(id, request);
         return workoutDtoMapper.toResponse(updated);
     }
 
