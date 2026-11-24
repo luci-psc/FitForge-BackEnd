@@ -19,4 +19,11 @@ public class PersonEntityMapper {
                 entity.getPassword()
         );
     }
+
+    public void updateEntity(PersonEntity entity, Person person) {
+        entity.setFirstName(person.getFirstName());
+        entity.setLastName(person.getLastName());
+        entity.setEmail(person.getEmail());
+        entity.setPassword(person.getPassword());
+    }
 }

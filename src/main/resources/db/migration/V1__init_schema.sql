@@ -23,7 +23,7 @@ CREATE TABLE individual_user (
     person_id BIGINT PRIMARY KEY REFERENCES person (id) ON DELETE CASCADE,
     height    REAL    NOT NULL CHECK (height > 0 AND height <= 2.80),
     weight    REAL    NOT NULL CHECK (weight > 0 AND weight <= 635),
-    age       INTEGER NOT NULL CHECK (age > 18 AND age <= 100),
+    age       INTEGER NOT NULL CHECK (age >= 18 AND age <= 100),
     coach_id  BIGINT REFERENCES coach (person_id) ON DELETE SET NULL
 );
 

@@ -1,4 +1,4 @@
-package com.fitforge.business.interfaces;
+package com.fitforge.business;
 
 import com.fitforge.business.dto.create.CreateWorkoutRequest;
 import com.fitforge.business.dto.update.UpdateWorkoutRequest;

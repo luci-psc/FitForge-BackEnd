@@ -3,7 +3,7 @@ package com.fitforge.controller;
 import com.fitforge.business.dto.create.CreateWorkoutRequest;
 import com.fitforge.business.dto.retrieve.GetWorkoutResponse;
 import com.fitforge.business.dto.update.UpdateWorkoutRequest;
-import com.fitforge.business.interfaces.WorkoutService;
+import com.fitforge.business.WorkoutService;
 import com.fitforge.business.mapper.WorkoutDtoMapper;
 import com.fitforge.domain.workouts.Workout;
 import jakarta.validation.Valid;
