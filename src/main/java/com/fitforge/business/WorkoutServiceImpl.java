@@ -28,7 +28,6 @@ public class WorkoutServiceImpl implements WorkoutService {
         Person author = personRepository.findById(authorId)
                 .orElseThrow(() -> new NotFoundException("Person", authorId));
 
-        // The domain object validates itself here, before anything is stored.
         Workout workout = new Workout(
                 request.name(),
                 request.description(),

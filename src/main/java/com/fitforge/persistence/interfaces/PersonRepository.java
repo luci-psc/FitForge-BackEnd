@@ -1,14 +1,11 @@
 package com.fitforge.persistence.interfaces;
 
 import com.fitforge.domain.people.Person;
+import com.fitforge.enums.RoleType;
 
+import java.util.List;
 import java.util.Optional;
 
-/**
- * The business layer's view of person storage.
- *
- * @see WorkoutRepository for why these interfaces are hand-written
- */
 public interface PersonRepository {
 
     Person save(Person person);
@@ -18,4 +15,10 @@ public interface PersonRepository {
     Optional<Person> findByEmail(String email);
 
     boolean existsByEmail(String email);
+
+    List<Person> findByRole(RoleType type);
+
+    List<Person> findClientsOfCoach(Long coachId);
+
+    void deleteById(Long id);
 }

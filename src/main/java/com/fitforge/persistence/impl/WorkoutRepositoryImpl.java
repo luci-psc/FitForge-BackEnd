@@ -2,7 +2,6 @@ package com.fitforge.persistence.impl;
 
 import com.fitforge.persistence.interfaces.WorkoutRepository;
 import com.fitforge.domain.workouts.Workout;
-import com.fitforge.exceptions.NotFoundException;
 import com.fitforge.persistence.PersonEntity;
 import com.fitforge.persistence.WorkoutEntity;
 import com.fitforge.persistence.mapper.WorkoutEntityMapper;
@@ -13,36 +12,28 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * Stores workouts with JPA. Package-private: the application depends on
- * {@link WorkoutRepository}, never on this class.
- */
 @Repository
 @RequiredArgsConstructor
 class WorkoutRepositoryImpl implements WorkoutRepository {
 
+    private static final String FETCH_WORKOUT = """
+            select w from WorkoutEntity w
+            left join fetch w.exercises
+            left join fetch w.author
+            """;
+
     private final EntityManager entityManager;
+    private final EntityLookup entityLookup;
     private final WorkoutEntityMapper workoutEntityMapper;
 
     @Override
     public Workout save(Workout workout) {
-        WorkoutEntity entity = workout.getId() == null
-                ? new WorkoutEntity()
-                : entityManager.find(WorkoutEntity.class, workout.getId());
+        WorkoutEntity entity = entityLookup.existingOrNew(
+                WorkoutEntity.class, workout.getId(), "Workout", WorkoutEntity::new);
 
-        if (entity == null) {
-            throw new NotFoundException("Workout", workout.getId());
-        }
+        entity.setAuthor(entityLookup.require(
+                PersonEntity.class, workout.getAuthor().getId(), "Person"));
 
-        Long authorId = workout.getAuthor().getId();
-        PersonEntity author = entityManager.find(PersonEntity.class, authorId);
-        if (author == null) {
-            throw new NotFoundException("Person", authorId);
-        }
-        entity.setAuthor(author);
-
-        // Reuses the rows of exercises that survived the change, so orphanRemoval
-        // only deletes the ones that really went away.
         workoutEntityMapper.updateEntity(entity, workout);
 
         if (workout.getId() == null) {
@@ -55,14 +46,18 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
 
     @Override
     public Optional<Workout> findById(Long id) {
-        return Optional.ofNullable(entityManager.find(WorkoutEntity.class, id))
+        return entityManager
+                .createQuery(FETCH_WORKOUT + "where w.id = :id", WorkoutEntity.class)
+                .setParameter("id", id)
+                .getResultStream()
+                .findFirst()
                 .map(workoutEntityMapper::toDomain);
     }
 
     @Override
     public List<Workout> findByAuthorId(Long authorId) {
         return entityManager
-                .createQuery("select w from WorkoutEntity w where w.author.id = :authorId",
+                .createQuery(FETCH_WORKOUT + "where w.author.id = :authorId",
                         WorkoutEntity.class)
                 .setParameter("authorId", authorId)
                 .getResultList()
@@ -81,8 +76,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
 
     @Override
     public void deleteById(Long id) {
-        // Loads the row and removes it, rather than issuing a bulk delete, so that the
-        // cascade to its exercises still happens.
         WorkoutEntity entity = entityManager.find(WorkoutEntity.class, id);
         if (entity != null) {
             entityManager.remove(entity);

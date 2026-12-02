@@ -2,6 +2,7 @@ package com.fitforge.domain.workouts;
 
 import com.fitforge.domain.people.Coach;
 import com.fitforge.domain.people.IndividualUser;
+import com.fitforge.domain.people.Person;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -12,14 +13,13 @@ import java.time.LocalDate;
 public class WorkoutAssignment {
     private Long id;
     private Workout workout;
-    private IndividualUser client;
-    private Coach assignedBy;
+    private Person client;
+    private Person assignedBy;
     private LocalDate assignedOn;
     private LocalDate dueDate;
     private boolean completed;
 
-    /** Creates a new assignment. The due date must not be in the past. */
-    public WorkoutAssignment(Workout workout, IndividualUser client, Coach assignedBy, LocalDate dueDate) {
+    public WorkoutAssignment(Workout workout, Person client, Person assignedBy, LocalDate dueDate) {
         setWorkout(workout);
         setAssignedBy(assignedBy);
         setClient(client);
@@ -28,15 +28,7 @@ public class WorkoutAssignment {
         this.completed = false;
     }
 
-    /**
-     * Rebuilds an assignment that was already stored.
-     *
-     * <p>Assigns every field directly rather than going through the setters, because a stored
-     * assignment is already valid by construction and the creation-time rules do not hold for
-     * it: its due date is routinely in the past (that is what {@link #isOverdue()} reports), and
-     * its client was checked against the coach when the assignment was first made.
-     */
-    public WorkoutAssignment(Long id, Workout workout, IndividualUser client, Coach assignedBy,
+    public WorkoutAssignment(Long id, Workout workout, Person client, Person assignedBy,
                              LocalDate assignedOn, LocalDate dueDate, boolean completed) {
         this.id = id;
         this.workout = workout;
@@ -54,21 +46,31 @@ public class WorkoutAssignment {
         this.workout = workout;
     }
 
-    public void setAssignedBy(Coach assignedBy) {
+    public void setAssignedBy(Person assignedBy) {
         if (assignedBy == null) {
             throw new IllegalArgumentException("Assignment must have a coach");
+        }
+        if (assignedBy.coach().isEmpty()) {
+            throw new IllegalArgumentException("Only a coach can assign a workout");
         }
         this.assignedBy = assignedBy;
     }
 
-    public void setClient(IndividualUser client) {
+    public void setClient(Person client) {
         if (client == null) {
             throw new IllegalArgumentException("Assignment must have a client");
         }
         if (assignedBy == null) {
             throw new IllegalStateException("Coach must be set before the client");
         }
-        if (!assignedBy.getClients().contains(client)) {
+
+        Coach coach = assignedBy.coach()
+                .orElseThrow(() -> new IllegalArgumentException("Only a coach can assign a workout"));
+        IndividualUser individualUser = client.individualUser()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "A workout can only be assigned to an individual user"));
+
+        if (!coach.coaches(individualUser)) {
             throw new IllegalArgumentException("A coach can only assign workouts to their own clients");
         }
         this.client = client;

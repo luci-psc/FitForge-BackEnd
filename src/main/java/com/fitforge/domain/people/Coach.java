@@ -1,45 +1,51 @@
 package com.fitforge.domain.people;
 
+import com.fitforge.enums.RoleType;
 import lombok.Getter;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import java.util.Objects;
 
 @Getter
-public class Coach {
-    private Person person;
-    private final List<IndividualUser> clients = new ArrayList<>();
+public final class Coach implements PersonRole {
 
-    public Coach(Person person) {
-        setPerson(person);
-    }
+    private final Long personId;
 
-    public void setPerson(Person person) {
-        if (person == null) {
-            throw new IllegalArgumentException("Person must not be null");
+    public Coach(Long personId) {
+        if (personId == null) {
+            throw new IllegalArgumentException("A coach must belong to a stored person");
         }
-        this.person = person;
+        this.personId = personId;
     }
 
-    public List<IndividualUser> getClients() {
-        return Collections.unmodifiableList(clients);
+    @Override
+    public RoleType type() {
+        return RoleType.COACH;
     }
 
     public void addClient(IndividualUser client) {
         if (client == null) {
             throw new IllegalArgumentException("Client must not be null");
         }
-        if (clients.contains(client)) {
+        if (Objects.equals(personId, client.getPersonId())) {
+            throw new IllegalArgumentException("A coach cannot coach themselves");
+        }
+        if (coaches(client)) {
             throw new IllegalArgumentException("Client is already assigned to this coach");
         }
-        clients.add(client);
+        if (client.isClient()) {
+            throw new IllegalArgumentException("Client already has a different coach");
+        }
+        client.assignCoach(personId);
     }
 
     public void removeClient(IndividualUser client) {
-        if (client == null) {
-            throw new IllegalArgumentException("Client must not be null");
+        if (!coaches(client)) {
+            throw new IllegalArgumentException("That individual user is not a client of this coach");
         }
-        clients.remove(client);
+        client.clearCoach();
+    }
+
+    public boolean coaches(IndividualUser client) {
+        return client != null && Objects.equals(personId, client.getCoachId());
     }
 }

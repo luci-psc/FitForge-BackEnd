@@ -1,26 +1,37 @@
 package com.fitforge.domain.people;
 
+import com.fitforge.enums.RoleType;
 import lombok.Getter;
 
 @Getter
-public class IndividualUser {
-    private Person person;
+public final class IndividualUser implements PersonRole {
+
+    private final Long personId;
     private float height;
     private float weight;
     private int age;
 
-    public IndividualUser(Person person, float height, float weight, int age) {
-        setPerson(person);
+    private Long coachId;
+
+    public IndividualUser(Long personId, float height, float weight, int age) {
+        if (personId == null) {
+            throw new IllegalArgumentException("An individual user must belong to a stored person");
+        }
+        this.personId = personId;
         setHeight(height);
         setWeight(weight);
         setAge(age);
     }
 
-    public void setPerson(Person person) {
-        if (person == null) {
-            throw new IllegalArgumentException("Person must not be null");
-        }
-        this.person = person;
+    // Rebuilds a stored individual user, including whichever coach they had
+    public IndividualUser(Long personId, float height, float weight, int age, Long coachId) {
+        this(personId, height, weight, age);
+        this.coachId = coachId;
+    }
+
+    @Override
+    public RoleType type() {
+        return RoleType.INDIVIDUAL_USER;
     }
 
     public void setHeight(float height) {
@@ -42,5 +53,21 @@ public class IndividualUser {
             throw new IllegalArgumentException("Age must be between 18 and 100");
         }
         this.age = age;
+    }
+
+    public boolean isClient() {
+        return coachId != null;
+    }
+
+
+    void assignCoach(Long coachId) {
+        if (coachId == null) {
+            throw new IllegalArgumentException("Coach must not be null");
+        }
+        this.coachId = coachId;
+    }
+
+    public void clearCoach() {
+        this.coachId = null;
     }
 }
