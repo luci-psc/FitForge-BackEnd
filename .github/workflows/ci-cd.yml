@@ -186,12 +186,26 @@ jobs:
       - name: Restore tested Gradle workspace
         run: tar --zstd -xf /tmp/gradle-workspace.tzst
 
+      # Fails with one readable line instead of a 50-line Gradle stacktrace.
+      - name: Check the Sonar token is present
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "${SONAR_TOKEN}" ]; then
+            echo "::error::SONAR_TOKEN is empty. It must be a repository *secret* (Settings > Secrets and variables > Actions > Secrets tab), not a variable."
+            exit 1
+          fi
+          echo "SONAR_TOKEN is set (${#SONAR_TOKEN} chars)"
+
       - name: Scan and wait for the quality gate
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: https://sonarcloud.io
-          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
-          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          # Neither of these is a secret: they are public project identifiers.
+          # The repo variables win if set, otherwise these verified values apply,
+          # so the scan cannot fail just because a value went in the wrong tab.
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION || 'luci-psc' }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY || 'luci-psc_FitForge-BackEnd' }}
         # qualitygate.wait makes the scanner poll and exit non-zero on a red
         # gate. Drop it (or set continue-on-error) until the baseline is clean.
         run: |
