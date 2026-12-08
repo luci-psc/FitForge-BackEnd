@@ -1,0 +1,411 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_tag:
+        description: 'Image tag to deploy instead of this commit, e.g. sha-ab12cd3'
+        required: false
+        type: string
+
+# Nothing by default; each job opts into what it needs.
+permissions: {}
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  # Never cancel a main run: it may be mid-deploy or parked on an approval.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  JAVA_VERSION: '26'
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/fitforge-backend
+
+jobs:
+
+  # ─────────────────────────── 1. BUILD ───────────────────────────
+  build:
+    name: 1 · Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Must precede setup-gradle, which installs no JDK. settings.gradle has no
+      # toolchain resolver, so Gradle cannot auto-provision JDK 26 either.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+          # Only main writes the cache, so PR runs cannot evict the entry every
+          # other PR bootstraps from.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          add-job-summary: on-failure
+
+      # bootJar, not assemble: assemble also runs `jar` and emits a second
+      # -plain.jar, making build/libs/*.jar ambiguous. testClasses here means the
+      # test job has nothing left to compile.
+      - name: Compile and package
+        run: ./gradlew bootJar testClasses --build-cache --stacktrace
+
+      # build/ and .gradle/ travel together down the job chain: .gradle/ holds the
+      # task execution history, which is what makes jooqCodegen and compileJava
+      # report UP-TO-DATE later. Runner paths are identical across jobs in a run,
+      # so the absolute paths recorded in that history still match.
+      - name: Archive Gradle workspace
+        run: tar --zstd -cf /tmp/gradle-workspace.tzst build .gradle
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gradle-workspace-built
+          path: /tmp/gradle-workspace.tzst
+          retention-days: 1
+          compression-level: 0
+
+  # ─────────────────────────── 2. TEST ────────────────────────────
+  test:
+    name: 2 · Test
+    needs: build
+    # Must stay on Linux: only Linux runners have a Docker daemon, and three of
+    # the four test classes start a Postgres container.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      # Safe only on throwaway runners, where the whole VM is discarded: Ryuk
+      # would reap containers nothing is left to leak. Do not set either locally.
+      TESTCONTAINERS_RYUK_DISABLED: 'true'
+      TESTCONTAINERS_CHECKS_DISABLE: 'true'
+      # Lifted to env because the `secrets` context is not available in step `if`.
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          add-job-summary: on-failure
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gradle-workspace-built
+          path: /tmp
+
+      - name: Restore Gradle workspace
+        run: tar --zstd -xf /tmp/gradle-workspace.tzst
+
+      # Optional: avoids Docker Hub's anonymous pull limit on postgres:16-alpine,
+      # which is reached easily from shared runner egress IPs.
+      - name: Log in to Docker Hub
+        if: ${{ env.DOCKERHUB_USERNAME != '' }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Run tests and coverage
+        run: ./gradlew test jacocoTestReport --build-cache --stacktrace
+
+      # Re-archived so the quality job inherits the JaCoCo XML and the
+      # up-to-date `test` state.
+      - name: Re-archive Gradle workspace
+        if: always()
+        run: tar --zstd -cf /tmp/gradle-workspace.tzst build .gradle
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gradle-workspace-tested
+          path: /tmp/gradle-workspace.tzst
+          retention-days: 1
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: |
+            build/reports/tests/test
+            build/reports/jacoco/test
+            build/test-results/test
+          retention-days: 14
+
+  # ───────────────────── 2b. QUALITY (SonarCloud) ─────────────────
+  quality:
+    name: 2b · SonarCloud
+    needs: test
+    runs-on: ubuntu-latest
+    # Fork PRs cannot read SONAR_TOKEN; skip rather than fail red.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # fetch-depth: 0 is mandatory. Sonar needs full history for blame and
+      # new-code detection; a shallow clone makes every line look new.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gradle-workspace-tested
+          path: /tmp
+
+      # Without this restore, `sonar` -> jacocoTestReport -> test would run the
+      # whole Testcontainers suite a second time inside this job.
+      - name: Restore tested Gradle workspace
+        run: tar --zstd -xf /tmp/gradle-workspace.tzst
+
+      - name: Scan and wait for the quality gate
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+        # qualitygate.wait makes the scanner poll and exit non-zero on a red
+        # gate. Drop it (or set continue-on-error) until the baseline is clean.
+        run: |
+          ./gradlew sonar --build-cache --stacktrace \
+            -Dsonar.qualitygate.wait=true \
+            -Dsonar.qualitygate.timeout=600
+
+  # ────────── Dependency graph submission (non-blocking) ──────────
+  dependency-scan:
+    name: Dependency submission
+    needs: build
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      # Submits the resolved Gradle graph so Dependabot alerts cover transitives.
+      - uses: gradle/actions/dependency-submission@v4
+
+  # ────────────────────────── 3. PACKAGE ──────────────────────────
+  package:
+    name: 3 · Package
+    needs: [test, quality]
+    # A skipped dependency would otherwise skip this job too, so a fork PR (where
+    # `quality` cannot run) would silently package nothing. Still blocks on a
+    # genuine Sonar failure.
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.quality.result != 'failure' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    outputs:
+      image_tag: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: ${{ github.event_name != 'pull_request' }}
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # sha- is the immutable deploy and rollback handle; deploys use it, not latest.
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=FitForge Backend
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          # Azure Web App for Containers runs amd64; arm64 would be built and discarded.
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Default attestations wrap a single-platform push in a manifest index,
+          # which App Service container pulls handle poorly.
+          provenance: false
+          sbom: false
+
+      - name: Trivy image scan
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: aquasecurity/trivy-action@v0.36.0
+        continue-on-error: true
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
+          format: sarif
+          output: trivy.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '0'
+
+      - uses: github/codeql-action/upload-sarif@v3
+        if: ${{ github.event_name != 'pull_request' && hashFiles('trivy.sarif') != '' }}
+        continue-on-error: true
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-image
+
+  # ─────────────────── 4. DEPLOY TO STAGING ───────────────────────
+  deploy-staging:
+    name: 4 · Deploy to staging
+    needs: package
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - id: img
+        run: |
+          tag="${{ inputs.rollback_tag || needs.package.outputs.image_tag }}"
+          echo "ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag}" >> "$GITHUB_OUTPUT"
+
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          images: ${{ steps.img.outputs.ref }}
+
+      # Flyway migrates on boot and ddl-auto=validate runs after it, so UP also
+      # means the migration applied cleanly.
+      - name: Smoke test /actuator/health
+        run: |
+          set -uo pipefail
+          url="https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/actuator/health"
+          # Substring, not equality: the body also carries the liveness/readiness
+          # groups, e.g. {"groups":["liveness","readiness"],"status":"UP"}.
+          for i in $(seq 1 40); do
+            body=$(curl -fsS --max-time 10 "$url" || true)
+            if printf '%s' "$body" | grep -q '"status":"UP"'; then
+              echo "healthy after ${i} attempt(s): $body"
+              exit 0
+            fi
+            echo "attempt ${i}: ${body:-<no response>}"
+            sleep 15
+          done
+          echo "::error::staging did not report UP within 10 minutes"
+          exit 1
+
+  # ───────────────── 5. DEPLOY TO PRODUCTION ──────────────────────
+  deploy-production:
+    name: 5 · Deploy to production
+    needs: [package, deploy-staging]
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    # The manual gate is a property of this environment, not of the YAML:
+    # Settings > Environments > production > Required reviewers. The job parks as
+    # "Waiting" until approved, which is why cancel-in-progress must be false.
+    environment:
+      name: production
+      url: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Record the live image for rollback
+        run: |
+          current=$(az webapp config container show \
+            -g "${{ vars.AZURE_RESOURCE_GROUP }}" -n "${{ vars.AZURE_WEBAPP_NAME }}" \
+            --query "[?name=='DOCKER_CUSTOM_IMAGE_NAME'].value|[0]" -o tsv)
+          echo "### Rollback target: \`${current:-none}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - id: img
+        run: |
+          tag="${{ inputs.rollback_tag || needs.package.outputs.image_tag }}"
+          echo "ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag}" >> "$GITHUB_OUTPUT"
+
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          images: ${{ steps.img.outputs.ref }}
+
+      - name: Smoke test /actuator/health
+        run: |
+          set -uo pipefail
+          url="https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/actuator/health"
+          # Substring, not equality: the body also carries the liveness/readiness groups.
+          for i in $(seq 1 40); do
+            body=$(curl -fsS --max-time 10 "$url" || true)
+            if printf '%s' "$body" | grep -q '"status":"UP"'; then
+              echo "healthy after ${i} attempt(s): $body"
+              exit 0
+            fi
+            echo "attempt ${i}: ${body:-<no response>}"
+            sleep 15
+          done
+          echo "::error::production did not report UP; redeploy an earlier sha- tag via workflow_dispatch"
+          exit 1

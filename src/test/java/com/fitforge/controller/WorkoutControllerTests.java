@@ -6,8 +6,7 @@ import com.fitforge.business.dto.create.CreateWorkoutRequest;
 import com.fitforge.business.dto.update.UpdateWorkoutRequest;
 import com.fitforge.enums.MuscleGroup;
 import com.fitforge.persistence.PersonEntity;
-import com.fitforge.persistence.repository.PersonRepository;
-import com.fitforge.persistence.repository.WorkoutRepository;
+import jakarta.persistence.EntityManager;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,8 +38,9 @@ class WorkoutControllerTests {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
-    @Autowired private PersonRepository personRepository;
-    @Autowired private WorkoutRepository workoutRepository;
+    // Seeding and counting go through the EntityManager: the repository
+    // interfaces are domain-typed and expose no count().
+    @Autowired private EntityManager entityManager;
 
     private Long authorId;
 
@@ -51,7 +51,22 @@ class WorkoutControllerTests {
         author.setLastName("Lovelace");
         author.setEmail("ada@example.com");
         author.setPassword("password1");
-        authorId = personRepository.saveAndFlush(author).getId();
+        entityManager.persist(author);
+        entityManager.flush();
+        authorId = author.getId();
+    }
+
+    private long workoutCount() {
+        return entityManager
+                .createQuery("select count(w) from WorkoutEntity w", Long.class)
+                .getSingleResult();
+    }
+
+    private long workoutCount(Long id) {
+        return entityManager
+                .createQuery("select count(w) from WorkoutEntity w where w.id = :id", Long.class)
+                .setParameter("id", id)
+                .getSingleResult();
     }
 
     private CreateWorkoutRequest armDayRequest() {
@@ -101,7 +116,7 @@ class WorkoutControllerTests {
                 .andExpect(jsonPath("$.exercises[0].id").isNumber())
                 .andExpect(jsonPath("$.bodyRegion").value("FULL_BODY"));
 
-        assertThat(workoutRepository.count()).isEqualTo(1);
+        assertThat(workoutCount()).isEqualTo(1);
     }
 
     @Test
@@ -149,7 +164,7 @@ class WorkoutControllerTests {
         mockMvc.perform(delete("/workouts/{id}", id))
                 .andExpect(status().isNoContent());
 
-        assertThat(workoutRepository.findById(id)).isEmpty();
+        assertThat(workoutCount(id)).isZero();
     }
 
     @Test
@@ -163,7 +178,7 @@ class WorkoutControllerTests {
                         .content(json(blankName)))
                 .andExpect(status().isBadRequest());
 
-        assertThat(workoutRepository.count()).isZero();
+        assertThat(workoutCount()).isZero();
     }
 
     @Test
