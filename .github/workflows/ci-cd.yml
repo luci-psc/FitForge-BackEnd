@@ -208,8 +208,15 @@ jobs:
           SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY || 'luci-psc_FitForge-BackEnd' }}
         # qualitygate.wait makes the scanner poll and exit non-zero on a red
         # gate. Drop it (or set continue-on-error) until the baseline is clean.
+        # The -D flags are authoritative: they reach the Sonar plugin directly,
+        # so the scan no longer depends on an env var surviving into the Gradle
+        # daemon or on build.gradle's conditional firing. The token stays in the
+        # environment deliberately - a -D value would show up in the log.
         run: |
-          ./gradlew sonar --build-cache --stacktrace \
+          echo "organization=${SONAR_ORGANIZATION} projectKey=${SONAR_PROJECT_KEY}"
+          ./gradlew sonar --build-cache \
+            -Dsonar.organization="${SONAR_ORGANIZATION}" \
+            -Dsonar.projectKey="${SONAR_PROJECT_KEY}" \
             -Dsonar.qualitygate.wait=true \
             -Dsonar.qualitygate.timeout=600
 
