@@ -20,6 +20,9 @@
 .gradle/
 build/
 
+# SonarQube scanner cache
+.sonar/
+
 # IntelliJ IDEA
 .idea/
 *.iml

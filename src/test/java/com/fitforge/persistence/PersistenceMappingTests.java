@@ -2,11 +2,6 @@ package com.fitforge.persistence;
 
 import com.fitforge.TestcontainersConfiguration;
 import com.fitforge.enums.MuscleGroup;
-import com.fitforge.persistence.repository.CoachRepository;
-import com.fitforge.persistence.repository.IndividualUserRepository;
-import com.fitforge.persistence.repository.PersonRepository;
-import com.fitforge.persistence.repository.WorkoutAssignmentRepository;
-import com.fitforge.persistence.repository.WorkoutRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +19,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Uses {@code @SpringBootTest} rather than {@code @DataJpaTest} so that
  * Flyway runs and the schema under test is the one the application ships.
+ *
+ * <p>Goes through {@link EntityManager} rather than the repositories on purpose.
+ * What is under test here is JPA-level behaviour — {@code @MapsId} identity
+ * sharing, cascade, orphan removal, {@code @OrderColumn} ordering — which the
+ * domain-typed repository interfaces deliberately hide behind domain objects.
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -31,18 +31,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PersistenceMappingTests {
 
     @Autowired private EntityManager entityManager;
-    @Autowired private PersonRepository personRepository;
-    @Autowired private CoachRepository coachRepository;
-    @Autowired private IndividualUserRepository individualUserRepository;
-    @Autowired private WorkoutRepository workoutRepository;
-    @Autowired private WorkoutAssignmentRepository workoutAssignmentRepository;
 
-    private PersonEntity person(String email) {
+    private PersonEntity persistPerson(String email) {
         PersonEntity person = new PersonEntity();
         person.setFirstName("Test");
         person.setLastName("Person");
         person.setEmail(email);
         person.setPassword("password1");
+        entityManager.persist(person);
         return person;
     }
 
@@ -59,23 +55,25 @@ class PersistenceMappingTests {
 
     private CoachEntity persistCoach(String email) {
         CoachEntity coach = new CoachEntity();
-        coach.setPerson(person(email));
-        return coachRepository.saveAndFlush(coach);
+        coach.setPerson(persistPerson(email));
+        entityManager.persist(coach);
+        return coach;
     }
 
     private IndividualUserEntity persistClient(String email, CoachEntity coach) {
         IndividualUserEntity client = new IndividualUserEntity();
-        client.setPerson(person(email));
+        client.setPerson(persistPerson(email));
         client.setHeight(1.80f);
         client.setWeight(80f);
         client.setAge(30);
-        client.setCoach(coach);
-        return individualUserRepository.saveAndFlush(client);
+        client.setCoachId(coach == null ? null : coach.getId());
+        entityManager.persist(client);
+        return client;
     }
 
     @Test
     void workoutCascadesItsExercisesAndKeepsTheirOrder() {
-        PersonEntity author = personRepository.saveAndFlush(person("author@example.com"));
+        PersonEntity author = persistPerson("author@example.com");
 
         WorkoutEntity workout = new WorkoutEntity();
         workout.setName("Arm Day");
@@ -86,20 +84,26 @@ class PersistenceMappingTests {
         workout.getExercises().add(exercise("Squat", MuscleGroup.LEGS));
         workout.getExercises().add(exercise("Tricep Dip", MuscleGroup.TRICEPS));
 
-        Long workoutId = workoutRepository.saveAndFlush(workout).getId();
+        entityManager.persist(workout);
+        entityManager.flush();
+        Long workoutId = workout.getId();
         entityManager.clear();
 
-        WorkoutEntity reloaded = workoutRepository.findById(workoutId).orElseThrow();
+        WorkoutEntity reloaded = entityManager.find(WorkoutEntity.class, workoutId);
         assertThat(reloaded.getExercises())
+                .as("@OrderColumn persists the list order")
                 .extracting(ExerciseEntity::getName)
                 .containsExactly("Bicep Curl", "Squat", "Tricep Dip");
         assertThat(reloaded.getExercises().get(1).getMuscleGroup()).isEqualTo(MuscleGroup.LEGS);
         assertThat(reloaded.getAuthor().getEmail()).isEqualTo("author@example.com");
+        assertThat(reloaded.getVersion())
+                .as("@Version is populated on insert")
+                .isNotNull();
     }
 
     @Test
     void removingAnExerciseDeletesTheRow() {
-        PersonEntity author = personRepository.saveAndFlush(person("author2@example.com"));
+        PersonEntity author = persistPerson("author2@example.com");
 
         WorkoutEntity workout = new WorkoutEntity();
         workout.setName("Leg Day");
@@ -108,15 +112,17 @@ class PersistenceMappingTests {
         workout.getExercises().add(exercise("Squat", MuscleGroup.LEGS));
         workout.getExercises().add(exercise("Hip Thrust", MuscleGroup.GLUTES));
 
-        Long workoutId = workoutRepository.saveAndFlush(workout).getId();
+        entityManager.persist(workout);
+        entityManager.flush();
+        Long workoutId = workout.getId();
         entityManager.clear();
 
-        WorkoutEntity toTrim = workoutRepository.findById(workoutId).orElseThrow();
+        WorkoutEntity toTrim = entityManager.find(WorkoutEntity.class, workoutId);
         toTrim.getExercises().remove(0);
-        workoutRepository.saveAndFlush(toTrim);
+        entityManager.flush();
         entityManager.clear();
 
-        WorkoutEntity trimmed = workoutRepository.findById(workoutId).orElseThrow();
+        WorkoutEntity trimmed = entityManager.find(WorkoutEntity.class, workoutId);
         assertThat(trimmed.getExercises())
                 .extracting(ExerciseEntity::getName)
                 .containsExactly("Hip Thrust");
@@ -124,7 +130,9 @@ class PersistenceMappingTests {
         Long orphanCount = entityManager
                 .createQuery("select count(e) from ExerciseEntity e", Long.class)
                 .getSingleResult();
-        assertThat(orphanCount).isEqualTo(1L);
+        assertThat(orphanCount)
+                .as("orphanRemoval deletes the detached exercise row")
+                .isEqualTo(1L);
     }
 
     @Test
@@ -137,22 +145,30 @@ class PersistenceMappingTests {
                 .isEqualTo(coach.getPerson().getId());
 
         IndividualUserEntity client = persistClient("client@example.com", coach);
+        entityManager.flush();
+
         assertThat(client.getId()).isEqualTo(client.getPerson().getId());
         assertThat(client.getId()).isNotEqualTo(coach.getId());
 
+        Long coachId = coach.getId();
         entityManager.clear();
 
-        List<IndividualUserEntity> clients = individualUserRepository.findByCoachId(coach.getId());
+        List<IndividualUserEntity> clients = entityManager
+                .createQuery("select u from IndividualUserEntity u where u.coachId = :coachId",
+                        IndividualUserEntity.class)
+                .setParameter("coachId", coachId)
+                .getResultList();
         assertThat(clients).hasSize(1);
         assertThat(clients.get(0).getPerson().getEmail()).isEqualTo("client@example.com");
 
-        CoachEntity reloadedCoach = coachRepository.findById(coach.getId()).orElseThrow();
-        assertThat(reloadedCoach.getClients()).hasSize(1);
+        CoachEntity reloadedCoach = entityManager.find(CoachEntity.class, coachId);
+        assertThat(reloadedCoach.getPerson().getEmail()).isEqualTo("coach@example.com");
     }
 
     @Test
     void assignmentLinksWorkoutClientAndCoach() {
         CoachEntity coach = persistCoach("coach2@example.com");
+        entityManager.flush();
         IndividualUserEntity client = persistClient("client2@example.com", coach);
 
         WorkoutEntity workout = new WorkoutEntity();
@@ -160,7 +176,7 @@ class PersistenceMappingTests {
         workout.setDescription("Everything, once");
         workout.setAuthor(coach.getPerson());
         workout.getExercises().add(exercise("Deadlift", MuscleGroup.BACK));
-        workoutRepository.saveAndFlush(workout);
+        entityManager.persist(workout);
 
         WorkoutAssignmentEntity assignment = new WorkoutAssignmentEntity();
         assignment.setWorkout(workout);
@@ -170,18 +186,34 @@ class PersistenceMappingTests {
         assignment.setDueDate(LocalDate.now().plusDays(7));
         assignment.setCompleted(false);
 
-        Long assignmentId = workoutAssignmentRepository.saveAndFlush(assignment).getId();
+        entityManager.persist(assignment);
+        entityManager.flush();
+        Long assignmentId = assignment.getId();
+        Long coachId = coach.getId();
+        Long clientId = client.getId();
         entityManager.clear();
 
         WorkoutAssignmentEntity reloaded =
-                workoutAssignmentRepository.findById(assignmentId).orElseThrow();
+                entityManager.find(WorkoutAssignmentEntity.class, assignmentId);
         assertThat(reloaded.getWorkout().getName()).isEqualTo("Full Body");
         assertThat(reloaded.getClient().getPerson().getEmail()).isEqualTo("client2@example.com");
-        assertThat(reloaded.getAssignedBy().getId()).isEqualTo(coach.getId());
+        assertThat(reloaded.getAssignedBy().getId()).isEqualTo(coachId);
         assertThat(reloaded.isCompleted()).isFalse();
 
-        assertThat(workoutAssignmentRepository.findByClientIdAndCompletedFalse(client.getId()))
+        assertThat(entityManager
+                .createQuery("""
+                        select a from WorkoutAssignmentEntity a
+                        where a.client.id = :clientId and a.completed = false
+                        """, WorkoutAssignmentEntity.class)
+                .setParameter("clientId", clientId)
+                .getResultList())
                 .hasSize(1);
-        assertThat(workoutAssignmentRepository.findByAssignedById(coach.getId())).hasSize(1);
+
+        assertThat(entityManager
+                .createQuery("select a from WorkoutAssignmentEntity a where a.assignedBy.id = :coachId",
+                        WorkoutAssignmentEntity.class)
+                .setParameter("coachId", coachId)
+                .getResultList())
+                .hasSize(1);
     }
 }

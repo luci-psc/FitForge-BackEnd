@@ -12,6 +12,8 @@ build
 out
 .claude
 .mcp.json
+.sonar
+.github
 
 Dockerfile
 .dockerignore
