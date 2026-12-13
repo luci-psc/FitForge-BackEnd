@@ -116,12 +116,19 @@ tasks.named('test') {
 
 sonar {
 	properties {
-		property "sonar.projectKey", "fitforge-backend"
+		property "sonar.projectKey",
+				System.getenv("SONAR_PROJECT_KEY") ?: "fitforge-backend"
 		property "sonar.projectName", "FitForge Backend"
+		if (System.getenv("SONAR_ORGANIZATION")) {
+			property "sonar.organization", System.getenv("SONAR_ORGANIZATION")
+		}
 		property "sonar.coverage.jacoco.xmlReportPaths",
 				"${layout.buildDirectory.get()}/reports/jacoco/test/jacocoTestReport.xml"
 		property "sonar.host.url", System.getenv("SONAR_HOST_URL") ?:
 				"http://localhost:9000"
+        
+		property "sonar.exclusions", "**/persistence/jooq/**"
+		property "sonar.coverage.exclusions", "**/persistence/jooq/**"
 	}
 }
 

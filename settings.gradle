@@ -1,7 +1,9 @@
 pluginManagement {
 	repositories {
-		maven { url = 'https://repo.spring.io/snapshot' }
+		// Portal first: every plugin here is a release, so hitting the snapshot
+		// repo first only added latency and a dependency on repo.spring.io.
 		gradlePluginPortal()
+		maven { url = 'https://repo.spring.io/snapshot' }
 	}
 }
 rootProject.name = 'FitForge'
