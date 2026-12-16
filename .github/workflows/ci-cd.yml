@@ -328,13 +328,16 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: staging
-      url: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net
+      url: ${{ steps.deploy.outputs.url }}
     permissions:
       id-token: write
       contents: read
     concurrency:
       group: deploy-staging
       cancel-in-progress: false
+    env:
+      APP: ${{ vars.AZURE_CONTAINERAPP_NAME }}
+      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
     steps:
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
@@ -342,34 +345,38 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - id: img
+      - id: deploy
+        name: Deploy a new revision
         run: |
+          set -euo pipefail
           tag="${{ inputs.rollback_tag || needs.package.outputs.image_tag }}"
-          echo "ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag}" >> "$GITHUB_OUTPUT"
+          rev=$(az containerapp update -n "$APP" -g "$RG" \
+            --image "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag}" \
+            --revision-suffix "r${{ github.run_id }}-${{ github.run_attempt }}" \
+            --query properties.latestRevisionName -o tsv)
+          fqdn=$(az containerapp show -n "$APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)
+          echo "revision=${rev}" >> "$GITHUB_OUTPUT"
+          echo "url=https://${fqdn}" >> "$GITHUB_OUTPUT"
 
-      - uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
-        with:
-          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
-          images: ${{ steps.img.outputs.ref }}
-
-      # Flyway migrates on boot and ddl-auto=validate runs after it, so UP also
-      # means the migration applied cleanly.
+      # UP alone could come from the previous revision, so the new one must also be the ready one.
+      # Flyway runs before the app reports UP, so this also proves the migration applied.
       - name: Smoke test /actuator/health
+        env:
+          REV: ${{ steps.deploy.outputs.revision }}
+          URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -uo pipefail
-          url="https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/actuator/health"
-          # Substring, not equality: the body also carries the liveness/readiness
-          # groups, e.g. {"groups":["liveness","readiness"],"status":"UP"}.
           for i in $(seq 1 40); do
-            body=$(curl -fsS --max-time 10 "$url" || true)
-            if printf '%s' "$body" | grep -q '"status":"UP"'; then
-              echo "healthy after ${i} attempt(s): $body"
+            ready=$(az containerapp show -n "$APP" -g "$RG" --query properties.latestReadyRevisionName -o tsv || true)
+            body=$(curl -fsS --max-time 30 "$URL/actuator/health" || true)
+            if [ "$ready" = "$REV" ] && printf '%s' "$body" | grep -q '"status":"UP"'; then
+              echo "healthy after ${i} attempt(s): $REV $body"
               exit 0
             fi
-            echo "attempt ${i}: ${body:-<no response>}"
+            echo "attempt ${i}: ready=${ready:-?} body=${body:-<no response>}"
             sleep 15
           done
-          echo "::error::staging did not report UP within 10 minutes"
+          echo "::error::staging revision $REV did not become ready and UP within ~15 minutes"
           exit 1
 
   # ───────────────── 5. DEPLOY TO PRODUCTION ──────────────────────
@@ -383,13 +390,16 @@ jobs:
     # "Waiting" until approved, which is why cancel-in-progress must be false.
     environment:
       name: production
-      url: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net
+      url: ${{ steps.deploy.outputs.url }}
     permissions:
       id-token: write
       contents: read
     concurrency:
       group: deploy-production
       cancel-in-progress: false
+    env:
+      APP: ${{ vars.AZURE_CONTAINERAPP_NAME }}
+      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
     steps:
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
@@ -399,34 +409,38 @@ jobs:
 
       - name: Record the live image for rollback
         run: |
-          current=$(az webapp config container show \
-            -g "${{ vars.AZURE_RESOURCE_GROUP }}" -n "${{ vars.AZURE_WEBAPP_NAME }}" \
-            --query "[?name=='DOCKER_CUSTOM_IMAGE_NAME'].value|[0]" -o tsv)
+          current=$(az containerapp show -n "$APP" -g "$RG" \
+            --query "properties.template.containers[0].image" -o tsv)
           echo "### Rollback target: \`${current:-none}\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - id: img
+      - id: deploy
+        name: Deploy a new revision
         run: |
+          set -euo pipefail
           tag="${{ inputs.rollback_tag || needs.package.outputs.image_tag }}"
-          echo "ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag}" >> "$GITHUB_OUTPUT"
-
-      - uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
-        with:
-          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
-          images: ${{ steps.img.outputs.ref }}
+          rev=$(az containerapp update -n "$APP" -g "$RG" \
+            --image "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag}" \
+            --revision-suffix "r${{ github.run_id }}-${{ github.run_attempt }}" \
+            --query properties.latestRevisionName -o tsv)
+          fqdn=$(az containerapp show -n "$APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)
+          echo "revision=${rev}" >> "$GITHUB_OUTPUT"
+          echo "url=https://${fqdn}" >> "$GITHUB_OUTPUT"
 
       - name: Smoke test /actuator/health
+        env:
+          REV: ${{ steps.deploy.outputs.revision }}
+          URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -uo pipefail
-          url="https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/actuator/health"
-          # Substring, not equality: the body also carries the liveness/readiness groups.
           for i in $(seq 1 40); do
-            body=$(curl -fsS --max-time 10 "$url" || true)
-            if printf '%s' "$body" | grep -q '"status":"UP"'; then
-              echo "healthy after ${i} attempt(s): $body"
+            ready=$(az containerapp show -n "$APP" -g "$RG" --query properties.latestReadyRevisionName -o tsv || true)
+            body=$(curl -fsS --max-time 30 "$URL/actuator/health" || true)
+            if [ "$ready" = "$REV" ] && printf '%s' "$body" | grep -q '"status":"UP"'; then
+              echo "healthy after ${i} attempt(s): $REV $body"
               exit 0
             fi
-            echo "attempt ${i}: ${body:-<no response>}"
+            echo "attempt ${i}: ready=${ready:-?} body=${body:-<no response>}"
             sleep 15
           done
-          echo "::error::production did not report UP; redeploy an earlier sha- tag via workflow_dispatch"
+          echo "::error::production revision $REV did not become ready and UP; redeploy an earlier sha- tag via workflow_dispatch"
           exit 1
