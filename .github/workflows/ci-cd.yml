@@ -358,7 +358,7 @@ jobs:
           echo "revision=${rev}" >> "$GITHUB_OUTPUT"
           echo "url=https://${fqdn}" >> "$GITHUB_OUTPUT"
 
-      # UP alone could come from the previous revision, so the new one must also be the ready one.
+      # UP alone could come from the previous revision, so the new one must be Healthy and take all traffic.
       # Flyway runs before the app reports UP, so this also proves the migration applied.
       - name: Smoke test /actuator/health
         env:
@@ -367,9 +367,9 @@ jobs:
         run: |
           set -uo pipefail
           for i in $(seq 1 40); do
-            ready=$(az containerapp show -n "$APP" -g "$RG" --query properties.latestReadyRevisionName -o tsv || true)
+            ready=$(az containerapp revision show -n "$APP" -g "$RG" --revision "$REV" --query "join('/', [properties.healthState, to_string(properties.trafficWeight)])" -o tsv || true)
             body=$(curl -fsS --max-time 30 "$URL/actuator/health" || true)
-            if [ "$ready" = "$REV" ] && printf '%s' "$body" | grep -q '"status":"UP"'; then
+            if [ "$ready" = "Healthy/100" ] && printf '%s' "$body" | grep -q '"status":"UP"'; then
               echo "healthy after ${i} attempt(s): $REV $body"
               exit 0
             fi
@@ -433,9 +433,9 @@ jobs:
         run: |
           set -uo pipefail
           for i in $(seq 1 40); do
-            ready=$(az containerapp show -n "$APP" -g "$RG" --query properties.latestReadyRevisionName -o tsv || true)
+            ready=$(az containerapp revision show -n "$APP" -g "$RG" --revision "$REV" --query "join('/', [properties.healthState, to_string(properties.trafficWeight)])" -o tsv || true)
             body=$(curl -fsS --max-time 30 "$URL/actuator/health" || true)
-            if [ "$ready" = "$REV" ] && printf '%s' "$body" | grep -q '"status":"UP"'; then
+            if [ "$ready" = "Healthy/100" ] && printf '%s' "$body" | grep -q '"status":"UP"'; then
               echo "healthy after ${i} attempt(s): $REV $body"
               exit 0
             fi
