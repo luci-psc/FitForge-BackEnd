@@ -3,6 +3,7 @@ package com.fitforge.business;
 import com.fitforge.business.dto.create.CreateWorkoutRequest;
 import com.fitforge.business.dto.update.UpdateWorkoutRequest;
 import com.fitforge.persistence.interfaces.PersonRepository;
+import com.fitforge.persistence.interfaces.WorkoutAssignmentRepository;
 import com.fitforge.persistence.interfaces.WorkoutRepository;
 import com.fitforge.business.mapper.WorkoutDtoMapper;
 import com.fitforge.domain.people.Person;
@@ -20,6 +21,7 @@ import java.util.List;
 public class WorkoutServiceImpl implements WorkoutService {
 
     private final WorkoutRepository workoutRepository;
+    private final WorkoutAssignmentRepository workoutAssignmentRepository;
     private final PersonRepository personRepository;
     private final WorkoutDtoMapper workoutDtoMapper;
 
@@ -71,6 +73,12 @@ public class WorkoutServiceImpl implements WorkoutService {
     public void delete(Long id) {
         if (!workoutRepository.existsById(id)) {
             throw new NotFoundException("Workout", id);
+        }
+        // The assignment table references the workout without ON DELETE CASCADE, so deleting
+        // an assigned workout would fail in the database. Refuse it up front (409 Conflict).
+        if (workoutAssignmentRepository.existsByWorkoutId(id)) {
+            throw new IllegalStateException(
+                    "Workout " + id + " is still assigned. Remove its assignments, completed ones included, first.");
         }
         workoutRepository.deleteById(id);
     }

@@ -10,6 +10,7 @@ import com.fitforge.domain.workouts.Workout;
 import com.fitforge.enums.MuscleGroup;
 import com.fitforge.exceptions.NotFoundException;
 import com.fitforge.persistence.interfaces.PersonRepository;
+import com.fitforge.persistence.interfaces.WorkoutAssignmentRepository;
 import com.fitforge.persistence.interfaces.WorkoutRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,7 @@ import static org.mockito.Mockito.when;
 class WorkoutServiceTests {
 
     @Mock private WorkoutRepository workoutRepository;
+    @Mock private WorkoutAssignmentRepository workoutAssignmentRepository;
     @Mock private PersonRepository personRepository;
 
     private WorkoutServiceImpl workoutServiceImpl;
@@ -52,7 +54,7 @@ class WorkoutServiceTests {
     @BeforeEach
     void setUp() {
         workoutServiceImpl = new WorkoutServiceImpl(
-                workoutRepository, personRepository, new WorkoutDtoMapper());
+                workoutRepository, workoutAssignmentRepository, personRepository, new WorkoutDtoMapper());
 
         author = new Person(1L, "Ada", "Lovelace", "ada@example.com", "password1");
     }
@@ -248,6 +250,19 @@ class WorkoutServiceTests {
         workoutServiceImpl.delete(5L);
 
         verify(workoutRepository).deleteById(5L);
+    }
+
+    @Test
+    void deleteIsRefusedWhileTheWorkoutIsStillAssigned() {
+        when(workoutRepository.existsById(5L)).thenReturn(true);
+        when(workoutAssignmentRepository.existsByWorkoutId(5L)).thenReturn(true);
+
+        assertThatThrownBy(() -> workoutServiceImpl.delete(5L))
+                .as("IllegalStateException is answered with 409 Conflict")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("still assigned");
+
+        verify(workoutRepository, never()).deleteById(anyLong());
     }
 
     @Test

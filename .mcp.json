@@ -3,6 +3,14 @@
     "idea": {
       "url": "http://127.0.0.1:64342/stream",
       "type": "http"
+    },
+    "graphify": {
+      "type": "http",
+      "url": "https://api.graphify.com/mcp?repo=luci-psc/FitForge-BackEnd"
+    },
+    "context7": {
+      "type": "http",
+      "url": "https://mcp.context7.com/mcp"
     }
   }
 }

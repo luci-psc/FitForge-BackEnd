@@ -11,6 +11,7 @@ import com.fitforge.domain.people.PersonRole;
 import com.fitforge.enums.RoleType;
 import com.fitforge.exceptions.NotFoundException;
 import com.fitforge.persistence.interfaces.PersonRepository;
+import com.fitforge.persistence.interfaces.WorkoutAssignmentRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,11 +24,14 @@ import java.util.Map;
 public class PersonServiceImpl implements PersonService {
 
     private final PersonRepository personRepository;
+    private final WorkoutAssignmentRepository workoutAssignmentRepository;
     private final Map<RoleType, PersonRoleFactory> roleFactories;
 
     public PersonServiceImpl(PersonRepository personRepository,
+                             WorkoutAssignmentRepository workoutAssignmentRepository,
                              List<PersonRoleFactory> factories) {
         this.personRepository = personRepository;
+        this.workoutAssignmentRepository = workoutAssignmentRepository;
         this.roleFactories = new EnumMap<>(RoleType.class);
 
         for (PersonRoleFactory factory : factories) {
@@ -139,8 +143,14 @@ public class PersonServiceImpl implements PersonService {
             throw new IllegalArgumentException("That individual user has no coach");
         }
 
+        Long formerCoachId = individualUser.getCoachId();
         individualUser.clearCoach();
-        return personRepository.save(client);
+        Person saved = personRepository.save(client);
+
+        // Leaving a coach ends their program: the workouts that coach assigned go with it,
+        // so the coach isn't left with assignments for someone who is no longer their client.
+        workoutAssignmentRepository.deleteByClientIdAndAssignedById(clientId, formerCoachId);
+        return saved;
     }
 
     @Override
