@@ -20,5 +20,11 @@ public interface WorkoutAssignmentRepository {
 
     boolean existsById(Long id);
 
+    /** Whether any assignment, completed or not, still uses the workout. */
+    boolean existsByWorkoutId(Long workoutId);
+
     void deleteById(Long id);
+
+    /** Deletes every assignment the coach gave the client, completed ones included. Returns how many. */
+    int deleteByClientIdAndAssignedById(Long clientId, Long coachId);
 }

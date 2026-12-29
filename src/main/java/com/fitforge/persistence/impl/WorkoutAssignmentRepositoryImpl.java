@@ -110,11 +110,35 @@ class WorkoutAssignmentRepositoryImpl implements WorkoutAssignmentRepository {
     }
 
     @Override
+    public boolean existsByWorkoutId(Long workoutId) {
+        return entityManager
+                .createQuery("select count(a) from WorkoutAssignmentEntity a where a.workout.id = :workoutId",
+                        Long.class)
+                .setParameter("workoutId", workoutId)
+                .getSingleResult() > 0;
+    }
+
+    @Override
     public void deleteById(Long id) {
         WorkoutAssignmentEntity entity = entityManager.find(WorkoutAssignmentEntity.class, id);
         if (entity != null) {
             entityManager.remove(entity);
         }
+    }
+
+    @Override
+    public int deleteByClientIdAndAssignedById(Long clientId, Long coachId) {
+        // Bulk delete: flush pending changes first so the statement sees them, and clear
+        // afterwards so no deleted assignment stays cached in this persistence context.
+        entityManager.flush();
+        int deleted = entityManager
+                .createQuery("delete from WorkoutAssignmentEntity a "
+                        + "where a.client.id = :clientId and a.assignedBy.id = :coachId")
+                .setParameter("clientId", clientId)
+                .setParameter("coachId", coachId)
+                .executeUpdate();
+        entityManager.clear();
+        return deleted;
     }
 
     private TypedQuery<WorkoutAssignmentEntity> query(String jpql) {
