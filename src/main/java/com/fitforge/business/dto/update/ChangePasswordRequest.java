@@ -10,6 +10,7 @@ public record ChangePasswordRequest(
 
     @NotBlank(message = "New password is required")
     @Size(min = 7, message = "Password must be at least 7 characters and contain a digit")
+    @Size(max = 72, message = "Password must be 72 characters at most")
     @Pattern(regexp = ".*\\d.*", message = "Password must be at least 7 characters and contain a digit")
     String newPassword
 ) {

@@ -34,6 +34,7 @@ services:
       FITFORGE_DB_URL: jdbc:postgresql://db:5432/fitforge
       FITFORGE_DB_USER: fitforge
       FITFORGE_DB_PASSWORD:  ${FITFORGE_DB_PASSWORD:-fitforge}
+      FITFORGE_JWT_SECRET: ${FITFORGE_JWT_SECRET:?set it in .env, see .env.example}
     ports:
       - "8080:8080"
     healthcheck:

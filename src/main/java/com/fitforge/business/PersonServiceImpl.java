@@ -12,6 +12,7 @@ import com.fitforge.enums.RoleType;
 import com.fitforge.exceptions.NotFoundException;
 import com.fitforge.persistence.interfaces.PersonRepository;
 import com.fitforge.persistence.interfaces.WorkoutAssignmentRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,13 +26,16 @@ public class PersonServiceImpl implements PersonService {
 
     private final PersonRepository personRepository;
     private final WorkoutAssignmentRepository workoutAssignmentRepository;
+    private final PasswordEncoder passwordEncoder;
     private final Map<RoleType, PersonRoleFactory> roleFactories;
 
     public PersonServiceImpl(PersonRepository personRepository,
                              WorkoutAssignmentRepository workoutAssignmentRepository,
+                             PasswordEncoder passwordEncoder,
                              List<PersonRoleFactory> factories) {
         this.personRepository = personRepository;
         this.workoutAssignmentRepository = workoutAssignmentRepository;
+        this.passwordEncoder = passwordEncoder;
         this.roleFactories = new EnumMap<>(RoleType.class);
 
         for (PersonRoleFactory factory : factories) {
@@ -55,7 +59,7 @@ public class PersonServiceImpl implements PersonService {
                 request.firstName(),
                 request.lastName(),
                 request.email(),
-                request.password()
+                passwordEncoder.encode(request.password())
         );
 
         return personRepository.save(person);
@@ -85,11 +89,11 @@ public class PersonServiceImpl implements PersonService {
     public Person changePassword(Long id, ChangePasswordRequest request) {
         Person person = find(id);
 
-        if (!person.getPassword().equals(request.currentPassword())) {
+        if (!passwordEncoder.matches(request.currentPassword(), person.getPassword())) {
             throw new IllegalArgumentException("Current password is incorrect");
         }
 
-        person.setPassword(request.newPassword());
+        person.setPassword(passwordEncoder.encode(request.newPassword()));
         return personRepository.save(person);
     }
 
