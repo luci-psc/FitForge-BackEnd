@@ -66,9 +66,10 @@ public class Person {
         this.email = email;
     }
 
+    // Holds the hash. The rules for the real password are checked on the request, before hashing.
     public void setPassword(String password) {
-        if(password == null || password.length() < 7 || !password.matches(".*\\d.*")) {
-            throw new IllegalArgumentException("Password must be at least 7 characters and contain a digit");
+        if (password == null || password.isBlank()) {
+            throw new IllegalArgumentException("Password must not be blank");
         }
         this.password = password;
     }

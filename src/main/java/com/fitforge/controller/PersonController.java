@@ -2,7 +2,6 @@ package com.fitforge.controller;
 
 import com.fitforge.business.PersonService;
 import com.fitforge.business.dto.create.AddRoleRequest;
-import com.fitforge.business.dto.create.CreatePersonRequest;
 import com.fitforge.business.dto.retrieve.GetPersonResponse;
 import com.fitforge.business.dto.update.ChangePasswordRequest;
 import com.fitforge.business.dto.update.UpdatePersonRequest;
@@ -12,7 +11,6 @@ import com.fitforge.enums.RoleType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -25,7 +23,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.net.URI;
 import java.util.List;
 
 @RestController
@@ -35,17 +32,6 @@ public class PersonController {
 
     private final PersonService personService;
     private final PersonDtoMapper personDtoMapper;
-
-    @PostMapping
-    public ResponseEntity<GetPersonResponse> register(
-            @Valid @RequestBody CreatePersonRequest request
-    ) {
-        Person created = personService.register(request);
-
-        return ResponseEntity
-                .created(URI.create("/people/" + created.getId()))
-                .body(personDtoMapper.toResponse(created));
-    }
 
     @GetMapping("/{id}")
     public GetPersonResponse getById(@PathVariable Long id) {

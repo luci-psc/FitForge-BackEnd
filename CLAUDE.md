@@ -51,8 +51,8 @@ Sonar, never hand-edited.
 | `docker compose up -d` | app + db |
 | `docker compose --profile sonar up -d` | adds local SonarQube on :9000 |
 
-`.env` must carry `FITFORGE_DB_URL`, `FITFORGE_DB_USER`, `FITFORGE_DB_PASSWORD` —
-`application.properties` has no defaults, so the app will not boot without all three.
+`.env` must carry `FITFORGE_DB_URL`, `FITFORGE_DB_USER`, `FITFORGE_DB_PASSWORD`, `FITFORGE_JWT_SECRET` —
+`application.properties` has no defaults, so the app will not boot without all four.
 
 ## Use Graphify before grep
 
@@ -85,10 +85,11 @@ repositories; jOOQ codegen off the Flyway migrations; `GlobalExceptionHandler`; 
 deploy to staging then production — with every action pinned to a commit SHA; Azure Container Apps
 hosting for both environments, merged in PR #11. → `[[azure-deploy-setup]]`
 
-**Next, already decided — JWT auth.** Passwords are stored in **plaintext** and
-`PersonServiceImpl.changePassword` compares them with `.equals`. This needs
-`spring-boot-starter-security` and hashing first. The acting person's id must come from the token:
+**In flight** — branch `feature/login-register`: `POST /auth/register` and `/auth/login`, BCrypt hashes, a
+5-hour JWT required everywhere else. → `[[jwt-auth]]`
+
+**Next, already decided — ownership.** The acting person's id must come from the token:
 `WorkoutController.update` takes no actor at all, and `create` / `assign` / `assignCoach` take it as
-a request parameter, so ownership is spoofable today. The ownership rules land with that work — a
-person edits only workouts they authored, a coach touches only their own clients' assignments. No
-migration is needed; roles derive from row presence. → `[[person-aggregate-with-roles]]`
+a request parameter, so any logged-in person can still act as another. A person edits only workouts
+they authored, a coach touches only their own clients' assignments, and the client picks their coach.
+Then refresh tokens. → `[[jwt-auth]]`
